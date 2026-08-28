@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>guivid-compare v1.0.0</title>
+  <title>guivid-compare v1.1.0</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,15 +11,15 @@
   <div class="app-container">
     <header>
       <div class="header-top">
-        <h1>guivid-compare <a href="#" id="version-link" class="version-badge">v1.0.0</a></h1>
+        <h1>guivid-compare <a href="#" id="version-link" class="version-badge">v1.1.0</a></h1>
         <div class="status-bar">
           <div class="status-item" id="status-vidcompare" title="Click to toggle settings">
             <span class="status-dot red" id="dot-vidcompare"></span>
-            <span class="status-label">Video Compare</span>
+            <span class="status-label">Video Compare <span class="status-version-badge hidden" id="tag-vidcompare"></span></span>
           </div>
           <div class="status-item" id="status-mediainfo" title="Click to toggle settings">
             <span class="status-dot red" id="dot-mediainfo"></span>
-            <span class="status-label">MediaInfo</span>
+            <span class="status-label">MediaInfo <span class="status-version-badge hidden" id="tag-mediainfo"></span></span>
           </div>
           <div class="btn-toggle-settings" id="btn-toggle-settings" title="Configure paths">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -35,20 +35,39 @@
     <!-- Hidden settings panel, toggled via cog or status item -->
     <div class="settings-panel hidden" id="settings-panel">
       <div class="settings-group" id="group-vidcompare">
-        <label for="exe-path" class="settings-label">video-compare executable path</label>
+        <div class="settings-group-header">
+          <label for="exe-path" class="settings-label">video-compare executable path</label>
+          <div class="version-meta-bar" id="vidcompare-version-meta">
+            <span class="version-chip" id="vidcompare-installed-chip">Installed: <strong id="vidcompare-installed-ver">—</strong></span>
+            <span class="version-chip" id="vidcompare-latest-chip">Latest: <strong id="vidcompare-latest-ver">checking...</strong></span>
+            <a href="https://github.com/pixop/video-compare/releases" target="_blank" class="update-alert-badge hidden" id="vidcompare-update-badge">Update Available</a>
+          </div>
+        </div>
         <div class="input-group">
           <input type="text" id="exe-path" placeholder="e.g., C:\path\to\video-compare.exe" class="settings-input">
           <button id="btn-browse-exe" class="btn-secondary">Browse...</button>
         </div>
-        <a href="https://github.com/pixop/video-compare/releases" target="_blank" class="download-link">Video-Compare Download Page</a>
+        <div class="links-row">
+          <a href="https://github.com/pixop/video-compare/releases" target="_blank" class="download-link">video-compare GitHub Releases</a>
+        </div>
       </div>
       <div class="settings-group" id="group-mediainfo">
-        <label for="mediainfo-path" class="settings-label">MediaInfo executable path</label>
+        <div class="settings-group-header">
+          <label for="mediainfo-path" class="settings-label">MediaInfo executable path</label>
+          <div class="version-meta-bar" id="mediainfo-version-meta">
+            <span class="version-chip" id="mediainfo-installed-chip">Installed: <strong id="mediainfo-installed-ver">—</strong></span>
+            <span class="version-chip" id="mediainfo-latest-chip">Latest: <strong id="mediainfo-latest-ver">checking...</strong></span>
+            <a href="https://mediaarea.net/en/MediaInfo/Download/Windows" target="_blank" class="update-alert-badge hidden" id="mediainfo-update-badge">Update Available</a>
+          </div>
+        </div>
         <div class="input-group">
           <input type="text" id="mediainfo-path" placeholder="e.g., C:\path\to\MediaInfo.exe" class="settings-input">
           <button id="btn-browse-mediainfo" class="btn-secondary">Browse...</button>
         </div>
-        <a href="https://mediaarea.net/en/MediaInfo/Download/Windows" target="_blank" class="download-link">MediaInfo (CLI Version) Download Page</a>
+        <div class="links-row">
+          <a href="https://mediaarea.net/en/MediaInfo/Download/Windows" target="_blank" class="download-link highlight-link">MediaInfo CLI Windows Download (mediaarea.net)</a>
+          <a href="https://github.com/MediaArea/MediaInfo/releases" target="_blank" class="download-link">MediaInfo GitHub Releases</a>
+        </div>
       </div>
     </div>
 
@@ -151,15 +170,22 @@
     <!-- Command line pattern editor -->
     <div class="cmd-panel">
       <div class="cmd-header">
-        <label for="cmd-pattern" class="settings-label">Command Parameters</label>
+        <div class="cmd-header-left">
+          <label for="cmd-pattern" class="settings-label">Command Parameters</label>
+          <label class="autocrop-toggle" title="Automatically crop black bars (letterboxing/pillarboxing) when video dimensions differ">
+            <input type="checkbox" id="chk-autocrop" checked>
+            <span class="custom-checkbox"></span>
+            <span class="autocrop-text">Autocrop</span>
+          </label>
+        </div>
         <div class="cmd-status-wrapper">
           <span id="cmd-edited-label" class="edited-label hidden">edited</span>
           <button id="btn-reset-cmd" class="btn-reset hidden">Reset</button>
         </div>
       </div>
-      <input type="text" id="cmd-pattern" placeholder='video-compare.exe "{file1}" "{file2}"' class="settings-input">
+      <input type="text" id="cmd-pattern" placeholder='video-compare.exe -W -F "{file1}" "{file2}"' class="settings-input">
       <div class="cmd-preview-wrapper">
-        <input type="text" id="cmd-preview" class="cmd-preview-input" readonly value='video-compare.exe "<video 1>" "<video 2>"'>
+        <input type="text" id="cmd-preview" class="cmd-preview-input" readonly value='video-compare.exe -W -F "<video 1>" "<video 2>"'>
         <button id="btn-copy-cmd" class="btn-secondary btn-copy">Copy</button>
       </div>
     </div>

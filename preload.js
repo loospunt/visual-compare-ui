@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('api', {
   selectExe: () => ipcRenderer.invoke('select-exe'),
   checkExePath: () => ipcRenderer.invoke('check-exe-path'),
   verifyPath: (filePath, type) => ipcRenderer.invoke('verify-path', filePath, type),
+  getLatestGithubVersion: (repo) => ipcRenderer.invoke('get-latest-github-version', repo),
   getMediainfo: (filePath, mediainfoPath, deep) => ipcRenderer.invoke('get-mediainfo', filePath, mediainfoPath, deep),
   compareVideos: (cmdStr) => ipcRenderer.invoke('compare-videos', cmdStr)
 });

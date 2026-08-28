@@ -44,11 +44,30 @@ const btnToggleSettings = document.getElementById('btn-toggle-settings');
 
 const dotVidcompare = document.getElementById('dot-vidcompare');
 const dotMediainfo = document.getElementById('dot-mediainfo');
+const tagVidcompare = document.getElementById('tag-vidcompare');
+const tagMediainfo = document.getElementById('tag-mediainfo');
+
+const vidcompareInstalledVer = document.getElementById('vidcompare-installed-ver');
+const vidcompareLatestVer = document.getElementById('vidcompare-latest-ver');
+const vidcompareUpdateBadge = document.getElementById('vidcompare-update-badge');
+
+const mediainfoInstalledVer = document.getElementById('mediainfo-installed-ver');
+const mediainfoLatestVer = document.getElementById('mediainfo-latest-ver');
+const mediainfoUpdateBadge = document.getElementById('mediainfo-update-badge');
+
+let latestVidcompareVersion = null;
+let latestMediainfoVersion = null;
+let installedVidcompareVersion = null;
+let installedMediainfoVersion = null;
 
 const cmdPatternInput = document.getElementById('cmd-pattern');
 const cmdEditedLabel = document.getElementById('cmd-edited-label');
 const btnResetCmd = document.getElementById('btn-reset-cmd');
 const cmdPreview = document.getElementById('cmd-preview');
+const chkAutocrop = document.getElementById('chk-autocrop');
+
+const DEFAULT_PATTERN = 'video-compare.exe -W -F "{file1}" "{file2}"';
+const OLD_DEFAULT_PATTERN = 'video-compare.exe "{file1}" "{file2}"';
 
 // Metadata elements
 const metaVideo1 = document.getElementById('meta-video-1');
@@ -60,8 +79,85 @@ const metaExtra2 = document.getElementById('meta-extra-2');
 const metaSum1 = document.getElementById('meta-sum-1');
 const metaSum2 = document.getElementById('meta-sum-2');
 
+function isNewerVersion(installed, latest) {
+  if (!installed || !latest) return false;
+  const cleanInst = installed.replace(/^v/i, '').trim();
+  const cleanLat = latest.replace(/^v/i, '').trim();
+  
+  if (cleanInst === cleanLat) return false;
+
+  // 8-digit date format (e.g. 20240702 vs 20260708)
+  if (/^\d{8}$/.test(cleanInst) && /^\d{8}$/.test(cleanLat)) {
+    return parseInt(cleanLat, 10) > parseInt(cleanInst, 10);
+  }
+
+  // Dotted version format (e.g. 24.06 vs 26.05, 1.2.0 vs 1.3.0)
+  const instParts = cleanInst.split('.').map(p => parseInt(p, 10));
+  const latParts = cleanLat.split('.').map(p => parseInt(p, 10));
+  
+  if (instParts.every(n => !isNaN(n)) && latParts.every(n => !isNaN(n))) {
+    const len = Math.max(instParts.length, latParts.length);
+    for (let i = 0; i < len; i++) {
+      const iVal = instParts[i] || 0;
+      const lVal = latParts[i] || 0;
+      if (lVal > iVal) return true;
+      if (lVal < iVal) return false;
+    }
+    return false;
+  }
+
+  return cleanInst !== cleanLat;
+}
+
+function updateBinaryVersionUI(type) {
+  if (type === 'vidcompare') {
+    if (installedVidcompareVersion) {
+      const formatted = `v${installedVidcompareVersion.replace(/^v/i, '')}`;
+      vidcompareInstalledVer.textContent = formatted;
+      tagVidcompare.textContent = formatted;
+      tagVidcompare.classList.remove('hidden');
+    } else {
+      const hasPath = exePathInput.value.trim().length > 0;
+      vidcompareInstalledVer.textContent = hasPath ? 'Invalid binary' : 'Not set';
+      tagVidcompare.classList.add('hidden');
+    }
+
+    if (latestVidcompareVersion) {
+      vidcompareLatestVer.textContent = `v${latestVidcompareVersion.replace(/^v/i, '')}`;
+      if (installedVidcompareVersion && isNewerVersion(installedVidcompareVersion, latestVidcompareVersion)) {
+        vidcompareUpdateBadge.classList.remove('hidden');
+      } else {
+        vidcompareUpdateBadge.classList.add('hidden');
+      }
+    }
+  } else if (type === 'mediainfo') {
+    if (installedMediainfoVersion) {
+      const formatted = `v${installedMediainfoVersion.replace(/^v/i, '')}`;
+      mediainfoInstalledVer.textContent = formatted;
+      tagMediainfo.textContent = formatted;
+      tagMediainfo.classList.remove('hidden');
+    } else {
+      const hasPath = mediainfoPathInput.value.trim().length > 0;
+      mediainfoInstalledVer.textContent = hasPath ? 'Invalid binary' : 'Not set';
+      tagMediainfo.classList.add('hidden');
+    }
+
+    if (latestMediainfoVersion) {
+      mediainfoLatestVer.textContent = `v${latestMediainfoVersion.replace(/^v/i, '')}`;
+      if (installedMediainfoVersion && isNewerVersion(installedMediainfoVersion, latestMediainfoVersion)) {
+        mediainfoUpdateBadge.classList.remove('hidden');
+      } else {
+        mediainfoUpdateBadge.classList.add('hidden');
+      }
+    }
+  }
+}
+
 async function verifyAndToggleStatusDots() {
-  const isVidcompareValid = await window.api.verifyPath(exePathInput.value.trim(), 'vidcompare');
+  const vidcompareRes = await window.api.verifyPath(exePathInput.value.trim(), 'vidcompare');
+  const isVidcompareValid = vidcompareRes && (vidcompareRes === true || vidcompareRes.valid);
+  installedVidcompareVersion = (vidcompareRes && vidcompareRes.version) ? vidcompareRes.version : null;
+
   const groupVidcompare = document.getElementById('group-vidcompare');
   if (isVidcompareValid) {
     dotVidcompare.className = 'status-dot green';
@@ -70,8 +166,12 @@ async function verifyAndToggleStatusDots() {
     dotVidcompare.className = 'status-dot red';
     if (groupVidcompare) groupVidcompare.classList.remove('hidden');
   }
+  updateBinaryVersionUI('vidcompare');
 
-  const isMediainfoValid = await window.api.verifyPath(mediainfoPathInput.value.trim(), 'mediainfo');
+  const mediainfoRes = await window.api.verifyPath(mediainfoPathInput.value.trim(), 'mediainfo');
+  const isMediainfoValid = mediainfoRes && (mediainfoRes === true || mediainfoRes.valid);
+  installedMediainfoVersion = (mediainfoRes && mediainfoRes.version) ? mediainfoRes.version : null;
+
   const groupMediainfo = document.getElementById('group-mediainfo');
   if (isMediainfoValid) {
     dotMediainfo.className = 'status-dot green';
@@ -80,29 +180,131 @@ async function verifyAndToggleStatusDots() {
     dotMediainfo.className = 'status-dot red';
     if (groupMediainfo) groupMediainfo.classList.remove('hidden');
   }
+  updateBinaryVersionUI('mediainfo');
 }
 
-function updateCmdPreview() {
-  const defaultPattern = 'video-compare.exe "{file1}" "{file2}"';
-  let val = cmdPatternInput.value.trim() || defaultPattern;
+async function fetchLatestGithubVersions() {
+  try {
+    const vcPromise = window.api.getLatestGithubVersion('pixop/video-compare');
+    const miPromise = window.api.getLatestGithubVersion('MediaArea/MediaInfo');
+
+    const [vcRes, miRes] = await Promise.all([vcPromise, miPromise]);
+
+    if (vcRes && vcRes.success && vcRes.version) {
+      latestVidcompareVersion = vcRes.version;
+    } else {
+      vidcompareLatestVer.textContent = 'Unavailable';
+    }
+    updateBinaryVersionUI('vidcompare');
+
+    if (miRes && miRes.success && miRes.version) {
+      latestMediainfoVersion = miRes.version;
+    } else {
+      mediainfoLatestVer.textContent = 'Unavailable';
+    }
+    updateBinaryVersionUI('mediainfo');
+  } catch (e) {
+    console.error('Failed to fetch github versions', e);
+  }
+}
+
+function calculateCropFilter(w1, h1, w2, h2) {
+  if (!w1 || !h1 || !w2 || !h2) return null;
+  if (w1 === w2 && h1 === h2) return null;
+
+  const ar1 = w1 / h1;
+  const ar2 = w2 / h2;
+
+  // If aspect ratios are practically identical (within 0.5%), no cropping needed
+  if (Math.abs(ar1 - ar2) < 0.005) {
+    return null;
+  }
+
+  // Case 1: Same width, different height (Letterboxing)
+  if (w1 === w2) {
+    if (h1 > h2) {
+      const diff = h1 - h2;
+      const y = Math.round(diff / 2);
+      return { side: 'left', filter: `-l "crop=iw:${h2}:0:${y}"` };
+    } else {
+      const diff = h2 - h1;
+      const y = Math.round(diff / 2);
+      return { side: 'right', filter: `-r "crop=iw:${h1}:0:${y}"` };
+    }
+  }
+
+  // Case 2: Same height, different width (Pillarboxing)
+  if (h1 === h2) {
+    if (w1 > w2) {
+      const diff = w1 - w2;
+      const x = Math.round(diff / 2);
+      return { side: 'left', filter: `-l "crop=${w2}:ih:${x}:0"` };
+    } else {
+      const diff = w2 - w1;
+      const x = Math.round(diff / 2);
+      return { side: 'right', filter: `-r "crop=${w1}:ih:${x}:0"` };
+    }
+  }
+
+  // Case 3: Both dimensions differ with different aspect ratios
+  // e.g. 4K letterboxed (3840x2160) vs 1080p cropped (1920x802)
+  if (ar1 < ar2) {
+    // Video 1 is taller (has letterbox bars relative to Video 2) -> crop Video 1 vertically
+    const targetH = Math.round(w1 / ar2);
+    const evenTargetH = targetH % 2 === 0 ? targetH : targetH - 1;
+    const y = Math.round((h1 - evenTargetH) / 2);
+    return { side: 'left', filter: `-l "crop=iw:${evenTargetH}:0:${y}"` };
+  } else {
+    // Video 2 is taller (has letterbox bars relative to Video 1) -> crop Video 2 vertically
+    const targetH = Math.round(w2 / ar1);
+    const evenTargetH = targetH % 2 === 0 ? targetH : targetH - 1;
+    const y = Math.round((h2 - evenTargetH) / 2);
+    return { side: 'right', filter: `-r "crop=iw:${evenTargetH}:0:${y}"` };
+  }
+}
+
+function buildCommandLine(isExecution = false) {
+  let val = cmdPatternInput.value.trim() || DEFAULT_PATTERN;
   const exePath = exePathInput.value.trim();
 
-  const f1 = file1 ? `"${file1.name}"` : '"<video 1>"';
-  const f2 = file2 ? `"${file2.name}"` : '"<video 2>"';
+  const f1 = file1 ? `"${isExecution ? file1.path : file1.name}"` : '"<video 1>"';
+  const f2 = file2 ? `"${isExecution ? file2.path : file2.name}"` : '"<video 2>"';
 
-  // Clear old duplicate matching quotes and normalize to single matching pair
   let cleanPattern = val
     .replace('"{exe}"', '{exe}').replace("'{exe}'", '{exe}')
     .replace('"{file1}"', '{file1}').replace("'{file1}'", '{file1}')
     .replace('"{file2}"', '{file2}').replace("'{file2}'", '{file2}')
     .replace('video-compare.exe', '{exe}');
 
-  const previewStr = cleanPattern
-    .replace('{exe}', `"${exePath || 'video-compare.exe'}"`)
+  let cropArg = '';
+  if (chkAutocrop && chkAutocrop.checked && file1 && file2 && file1.width && file1.height && file2.width && file2.height) {
+    const crop = calculateCropFilter(file1.width, file1.height, file2.width, file2.height);
+    if (crop) {
+      cropArg = crop.filter;
+    }
+  }
+
+  let patternWithCrop = cleanPattern;
+  if (cropArg) {
+    if (patternWithCrop.includes('{crop}')) {
+      patternWithCrop = patternWithCrop.replace('{crop}', cropArg);
+    } else {
+      patternWithCrop = patternWithCrop.replace('{file1}', `${cropArg} {file1}`);
+    }
+  } else {
+    patternWithCrop = patternWithCrop.replace('{crop}', '').replace(/\s+/g, ' ');
+  }
+
+  const exeTarget = exePath ? `"${exePath}"` : '"video-compare.exe"';
+
+  return patternWithCrop
+    .replace('{exe}', exeTarget)
     .replace('{file1}', f1)
     .replace('{file2}', f2);
+}
 
-  cmdPreview.value = previewStr;
+function updateCmdPreview() {
+  cmdPreview.value = buildCommandLine(false);
 }
 
 // Initialization & LocalStorage Persistence for both Executable Paths
@@ -112,7 +314,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.api.openChangelog();
   });
 
-  document.querySelectorAll('.download-link').forEach(link => {
+  document.querySelectorAll('.download-link, .update-alert-badge').forEach(link => {
     link.addEventListener('click', (e) => {
       e.preventDefault();
       window.api.openExternal(link.href);
@@ -150,19 +352,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  const defaultPattern = 'video-compare.exe "{file1}" "{file2}"';
+  const storedAutocrop = localStorage.getItem('autocropEnabled');
+  if (storedAutocrop !== null) {
+    chkAutocrop.checked = storedAutocrop === 'true';
+  } else {
+    chkAutocrop.checked = true;
+  }
+
   const storedPattern = localStorage.getItem('customCmdPattern');
-  if (storedPattern && storedPattern !== defaultPattern) {
+  if (storedPattern && storedPattern !== DEFAULT_PATTERN && storedPattern !== OLD_DEFAULT_PATTERN) {
     cmdPatternInput.value = storedPattern;
     cmdEditedLabel.classList.remove('hidden');
     btnResetCmd.classList.remove('hidden');
   } else {
-    cmdPatternInput.value = defaultPattern;
+    cmdPatternInput.value = DEFAULT_PATTERN;
+    if (storedPattern === OLD_DEFAULT_PATTERN) {
+      localStorage.setItem('customCmdPattern', DEFAULT_PATTERN);
+    }
     cmdEditedLabel.classList.add('hidden');
     btnResetCmd.classList.add('hidden');
   }
 
   await verifyAndToggleStatusDots();
+  fetchLatestGithubVersions();
   updateCmdPreview();
 });
 
@@ -211,11 +423,15 @@ btnBrowseMediainfo.addEventListener('click', async () => {
   }
 });
 
+chkAutocrop.addEventListener('change', () => {
+  localStorage.setItem('autocropEnabled', chkAutocrop.checked ? 'true' : 'false');
+  updateCmdPreview();
+});
+
 cmdPatternInput.addEventListener('input', () => {
-  const defaultPattern = 'video-compare.exe "{file1}" "{file2}"';
   const val = cmdPatternInput.value.trim();
   localStorage.setItem('customCmdPattern', val);
-  if (val !== defaultPattern) {
+  if (val !== DEFAULT_PATTERN) {
     cmdEditedLabel.classList.remove('hidden');
     btnResetCmd.classList.remove('hidden');
   } else {
@@ -226,9 +442,8 @@ cmdPatternInput.addEventListener('input', () => {
 });
 
 btnResetCmd.addEventListener('click', () => {
-  const defaultPattern = 'video-compare.exe "{file1}" "{file2}"';
-  cmdPatternInput.value = defaultPattern;
-  localStorage.setItem('customCmdPattern', defaultPattern);
+  cmdPatternInput.value = DEFAULT_PATTERN;
+  localStorage.setItem('customCmdPattern', DEFAULT_PATTERN);
   cmdEditedLabel.classList.add('hidden');
   btnResetCmd.classList.add('hidden');
   updateCmdPreview();
@@ -293,7 +508,14 @@ function parseMetadata(metadata, isDeep = false) {
     return ` (${pct.toFixed(1)}%)`;
   }
 
+  let videoWidth = 0;
+  let videoHeight = 0;
+
   if (videoTracks.length > 0) {
+    const t0 = videoTracks[0];
+    videoWidth = parseInt(t0.Width || t0.Sampled_Width || t0.Stored_Width || 0, 10);
+    videoHeight = parseInt(t0.Height || t0.Sampled_Height || t0.Stored_Height || 0, 10);
+
     let videoSizes = 0;
     const details = videoTracks.map(t => {
       const dur = parseFloat(t.Duration || totalDuration);
@@ -426,7 +648,9 @@ function parseMetadata(metadata, isDeep = false) {
     extra: extraText,
     fileSize: formatSize(totalFileSize),
     sumText: sumText,
-    deepScanNeeded: deepScanNeeded
+    deepScanNeeded: deepScanNeeded,
+    width: videoWidth,
+    height: videoHeight
   };
 }
 
@@ -440,19 +664,29 @@ async function loadMetadata(file, metaVideo, metaAudio, metaExtra, fileSizeEleme
   const metadata = await window.api.getMediainfo(file.path, mediainfoPath);
   
   const info = parseMetadata(metadata, false);
+  file.width = info.width || 0;
+  file.height = info.height || 0;
+
   metaVideo.innerHTML = info.video;
   metaAudio.innerHTML = info.audio;
   metaExtra.innerHTML = info.extra;
   fileSizeElement.textContent = info.fileSize;
   metaSum.innerHTML = info.sumText;
   
+  updateCmdPreview();
+
   if (info.deepScanNeeded) {
     window.api.getMediainfo(file.path, mediainfoPath, true).then(deepMetadata => {
       const deepInfo = parseMetadata(deepMetadata, true);
+      if (deepInfo.width && deepInfo.height) {
+        file.width = deepInfo.width;
+        file.height = deepInfo.height;
+      }
       metaVideo.innerHTML = deepInfo.video;
       metaAudio.innerHTML = deepInfo.audio;
       metaExtra.innerHTML = deepInfo.extra;
       metaSum.innerHTML = deepInfo.sumText;
+      updateCmdPreview();
     });
   }
 }
@@ -581,21 +815,8 @@ setupDropzone(dropzone2, 2, (file) => {
 });
 
 btnCompare.addEventListener('click', () => {
-  const exePath = exePathInput.value.trim();
-  let pattern = cmdPatternInput.value.trim() || 'video-compare.exe "{file1}" "{file2}"';
-  
   if (file1 && file2) {
-    let cleanPattern = pattern
-      .replace('"{exe}"', '{exe}').replace("'{exe}'", '{exe}')
-      .replace('"{file1}"', '{file1}').replace("'{file1}'", '{file1}')
-      .replace('"{file2}"', '{file2}').replace("'{file2}'", '{file2}')
-      .replace('video-compare.exe', '{exe}');
-
-    let cmdStr = cleanPattern
-      .replace('{exe}', `"${exePath || 'video-compare.exe'}"`)
-      .replace('{file1}', `"${file1.path}"`)
-      .replace('{file2}', `"${file2.path}"`);
-      
+    const cmdStr = buildCommandLine(true);
     window.api.compareVideos(cmdStr);
   }
 });

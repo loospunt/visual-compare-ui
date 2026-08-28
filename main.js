@@ -185,37 +185,99 @@ ipcMain.handle('verify-path', async (event, filePath, type) => {
   return new Promise((resolve) => {
     const fs = require('fs');
     const { exec } = require('child_process');
-    if (!filePath) return resolve(false);
+    if (!filePath) return resolve({ valid: false, version: null });
     const cleaned = filePath.replace(/^"|"$/g, '');
-    if (!fs.existsSync(cleaned)) return resolve(false);
+    if (!fs.existsSync(cleaned)) return resolve({ valid: false, version: null });
     
-    if (!type) return resolve(true);
+    if (!type) return resolve({ valid: true, version: null });
 
-    let cmd = `"${cleaned}"`;
+    let cmd = `"${cleaned}" --help`;
     if (type === 'mediainfo') {
-      cmd = `"${cleaned}" --help`;
+      cmd = `"${cleaned}" --Version`;
     }
     
-    log(`Running validation command: ${cmd}`);
+    log(`Running validation/version command: ${cmd}`);
     exec(cmd, (error, stdout, stderr) => {
       const out = stdout ? stdout.toString() : '';
       const err = stderr ? stderr.toString() : '';
-      log(`Validation output for ${type}:\nSTDOUT: ${out}\nSTDERR: ${err}`);
+      const combined = `${out}\n${err}`;
+      log(`Validation output for ${type}:\n${combined}`);
       
+      let version = null;
+      let valid = false;
+
       if (type === 'vidcompare') {
-        if (out.includes('video-compare') || err.includes('video-compare') || out.includes('Jon Frydensbjerg') || err.includes('Jon Frydensbjerg')) {
-          return resolve(true);
+        const match = combined.match(/video-compare\s+(?:version\s+|v)?([0-9a-zA-Z._-]+)/i);
+        if (match) {
+          version = match[1];
+        }
+        if (combined.includes('video-compare') || combined.includes('Jon Frydensbjerg') || !!version) {
+          valid = true;
         }
       } else if (type === 'mediainfo') {
-        if (out.includes('MediaInfo') || err.includes('MediaInfo')) {
-          return resolve(true);
+        const match = combined.match(/MediaInfo(?:Lib)?\s*(?:Command line,?\s*)?(?:MediaInfoLib\s*)?-\s*v?([0-9.]+)/i) ||
+                      combined.match(/MediaInfo\s+(?:Command line,\s+)?v?([0-9.]+)/i) ||
+                      combined.match(/v?([0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?)/i);
+        if (match) {
+          version = match[1];
+        }
+        if (combined.includes('MediaInfo') || !!version) {
+          valid = true;
         }
       }
       
-      log(`Validation failed for ${type}`);
-      resolve(false);
+      log(`Result for ${type}: valid=${valid}, version=${version}`);
+      resolve({ valid, version });
     });
   });
+});
+
+ipcMain.handle('get-latest-github-version', async (event, repo) => {
+  log(`IPC get-latest-github-version received for: ${repo}`);
+  try {
+    const url = `https://api.github.com/repos/${repo}/releases/latest`;
+    log(`Fetching GitHub release from: ${url}`);
+    
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'guivid-compare',
+        'Accept': 'application/vnd.github.v3+json'
+      }
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      let version = data.tag_name || data.name || '';
+      version = version.replace(/^v/i, '').trim();
+      log(`Fetched latest release for ${repo}: ${version}`);
+      return { success: true, version, url: data.html_url || `https://github.com/${repo}/releases` };
+    }
+
+    const tagsUrl = `https://api.github.com/repos/${repo}/tags`;
+    log(`Fetching tags fallback from: ${tagsUrl}`);
+    const tagsResponse = await fetch(tagsUrl, {
+      headers: {
+        'User-Agent': 'guivid-compare',
+        'Accept': 'application/vnd.github.v3+json'
+      }
+    });
+
+    if (tagsResponse.ok) {
+      const tags = await tagsResponse.json();
+      if (Array.isArray(tags) && tags.length > 0) {
+        let version = tags[0].name || '';
+        version = version.replace(/^v/i, '').trim();
+        log(`Fetched latest tag for ${repo}: ${version}`);
+        return { success: true, version, url: `https://github.com/${repo}/releases` };
+      }
+    }
+
+    log(`Failed to fetch release/tag for ${repo}: status ${response.status}`);
+    return { success: false, error: `Status ${response.status}` };
+  } catch (err) {
+    log(`Error fetching GitHub version for ${repo}: ${err.message}`);
+    return { success: false, error: err.message };
+  }
 });
 
 ipcMain.handle('get-mediainfo', async (event, filePath, mediainfoPath, deep = false) => {

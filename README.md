@@ -1,4 +1,4 @@
-# guivid-compare v1.0.0
+# guivid-compare v1.1.0
 
 An sleek Electron frontend for [video-compare](https://github.com/pixop/video-compare). It features MediaInfo integration, precise automatic stream statistics, and detailed background deep-scan extraction.
 
