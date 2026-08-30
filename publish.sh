@@ -124,7 +124,14 @@ fi
 # Check if GitHub CLI (gh) is available
 if command -v gh >/dev/null 2>&1; then
   echo "Using GitHub CLI (gh) to create release and upload assets..."
-  gh release create "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --title "${TAG}" --notes "${RELEASE_NOTES}" --clobber
+  if gh release view "${TAG}" >/dev/null 2>&1; then
+    echo "Release ${TAG} exists on GitHub. Updating release notes & assets..."
+    gh release edit "${TAG}" --title "${TAG}" --notes "${RELEASE_NOTES}" || true
+    gh release upload "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --clobber
+  else
+    echo "Creating new release ${TAG} on GitHub..."
+    gh release create "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --title "${TAG}" --notes "${RELEASE_NOTES}"
+  fi
   echo ""
   echo "SUCCESS: Release ${TAG} published to GitHub with asset!"
   echo "URL: https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${TAG}"
