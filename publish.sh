@@ -55,7 +55,7 @@ while [ $# -gt 0 ]; do
       echo "Usage: ./publish.sh [options] [version]"
       echo ""
       echo "Options:"
-      echo "  --dry-run            Simulate release without pushing to GitHub"
+      echo "  --dry-run            Simulate release without pushing to GitHub or committing"
       echo "  --rebuild            Force rebuild and re-package dist assets"
       echo "  --notes <text>       Provide custom release description"
       echo "  --notes-file <file>  Read release description from specified file"
@@ -203,9 +203,15 @@ fi
 echo ""
 echo "[2/4] Committing changes and pushing source code to GitHub..."
 if [ -n "$(git status --porcelain)" ]; then
-  echo "Staging and committing working changes..."
-  git add -A
-  git commit -m "Release ${TAG}" -m "${RELEASE_NOTES}"
+  if [ "$DRY_RUN" = true ]; then
+    echo "[DRY-RUN] Uncommitted changes detected. Would stage and commit with message:"
+    echo "          Subject: Release ${TAG}"
+    echo "          Body: ${RELEASE_NOTES}"
+  else
+    echo "Staging and committing working changes..."
+    git add -A
+    git commit -m "Release ${TAG}" -m "${RELEASE_NOTES}"
+  fi
 else
   echo "Working directory clean, no new commit needed."
 fi
@@ -220,21 +226,22 @@ fi
 # 3. Create and push Git tag with annotated description
 echo ""
 echo "[3/4] Creating Git tag ${TAG} with change description and pushing to GitHub..."
-if git rev-parse "${TAG}" >/dev/null 2>&1; then
-  echo "Tag ${TAG} already exists locally. Updating tag annotation..."
-  git tag -fa "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
-else
-  git tag -a "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
-fi
-
 if [ "$DRY_RUN" = true ]; then
+  echo "[DRY-RUN] Would create/update Git tag ${TAG} with notes:"
+  echo "${RELEASE_NOTES}"
   echo "[DRY-RUN] Would run: git push origin ${TAG} --force"
 else
+  if git rev-parse "${TAG}" >/dev/null 2>&1; then
+    echo "Tag ${TAG} already exists locally. Updating tag annotation..."
+    git tag -fa "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
+  else
+    git tag -a "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
+  fi
+
   echo "Pushing tag ${TAG} to origin..."
   git push origin "${TAG}" --force
+  echo "Source code & tag ${TAG} successfully published to GitHub!"
 fi
-
-echo "Source code & tag ${TAG} successfully published to GitHub!"
 
 # 4. Create GitHub Release & Upload Asset
 echo ""
@@ -250,7 +257,7 @@ trap cleanup EXIT
 
 if [ "$DRY_RUN" = true ]; then
   echo "[DRY-RUN] Would create GitHub Release for ${TAG} and upload asset: ${ZIP_FILE}"
-  echo "[DRY-RUN] Release notes that would be set:"
+  echo "[DRY-RUN] Release notes that would be set on GitHub:"
   cat "${TMP_NOTES_FILE}"
   echo ""
   echo "========================================"
