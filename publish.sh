@@ -5,32 +5,174 @@ set -e
 REPO_OWNER="loospunt"
 REPO_NAME="guivid-compare"
 
-# Detect version from package.json
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || grep '"version"' package.json | head -1 | sed -E 's/.*"version": *"([^"]+)".*/\1/')
-TAG="v${VERSION}"
-
+# Command line defaults
 DRY_RUN=false
 REBUILD=false
+CUSTOM_NOTES=""
+CUSTOM_NOTES_FILE=""
+VERSION=""
+TAG=""
 
-for arg in "$@"; do
-  case $arg in
+# Parse command-line arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
     --dry-run)
       DRY_RUN=true
+      shift
       ;;
     --rebuild)
       REBUILD=true
+      shift
       ;;
-    v[0-9]*)
-      TAG="$arg"
+    --notes)
+      CUSTOM_NOTES="$2"
+      shift 2
+      ;;
+    --notes=*)
+      CUSTOM_NOTES="${1#*=}"
+      shift
+      ;;
+    --notes-file)
+      CUSTOM_NOTES_FILE="$2"
+      shift 2
+      ;;
+    --notes-file=*)
+      CUSTOM_NOTES_FILE="${1#*=}"
+      shift
+      ;;
+    -v|--version)
+      VERSION="${2#v}"
+      TAG="v${VERSION}"
+      shift 2
+      ;;
+    --version=*)
+      VERSION="${1#*=}"
+      VERSION="${VERSION#v}"
+      TAG="v${VERSION}"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: ./publish.sh [options] [version]"
+      echo ""
+      echo "Options:"
+      echo "  --dry-run            Simulate release without pushing to GitHub"
+      echo "  --rebuild            Force rebuild and re-package dist assets"
+      echo "  --notes <text>       Provide custom release description"
+      echo "  --notes-file <file>  Read release description from specified file"
+      echo "  -v, --version <ver>  Explicitly specify version tag (e.g. 1.2.0 or v1.2.0)"
+      echo "  -h, --help           Show this help message"
+      exit 0
+      ;;
+    v[0-9]*|[0-9]*.[0-9]*.[0-9]*)
+      TAG="v${1#v}"
       VERSION="${TAG#v}"
+      shift
+      ;;
+    *)
+      echo "Unknown argument: $1"
+      echo "Run './publish.sh --help' for usage."
+      exit 1
       ;;
   esac
 done
+
+# Detect version from package.json if not specified
+if [ -z "$VERSION" ]; then
+  if [ -f "package.json" ]; then
+    VERSION=$(grep '"version"' package.json | head -1 | sed -E 's/.*"version": *"([^"]+)".*/\1/')
+  fi
+fi
+
+if [ -z "$VERSION" ]; then
+  echo "Error: Could not determine version from package.json or command line arguments."
+  exit 1
+fi
+
+TAG="v${VERSION#v}"
+VERSION="${TAG#v}"
+
+# Function to extract release notes from CHANGELOG.md or git history
+extract_release_notes() {
+  local target_tag="$1"
+  local target_ver="${target_tag#v}"
+
+  # 1. Check custom notes file
+  if [ -n "$CUSTOM_NOTES_FILE" ] && [ -f "$CUSTOM_NOTES_FILE" ]; then
+    cat "$CUSTOM_NOTES_FILE"
+    return 0
+  fi
+
+  # 2. Check custom notes string
+  if [ -n "$CUSTOM_NOTES" ]; then
+    echo "$CUSTOM_NOTES"
+    return 0
+  fi
+
+  # 3. Extract from CHANGELOG.md using python3
+  if [ -f "CHANGELOG.md" ] && command -v python3 >/dev/null 2>&1; then
+    local py_notes
+    py_notes=$(python3 -c "
+import re, sys
+ver = sys.argv[1]
+try:
+    with open('CHANGELOG.md', 'r', encoding='utf-8') as f:
+        text = f.read()
+    pattern = rf'##\s*\[?v?{re.escape(ver)}\]?[^\n]*\n([\s\S]*?)(?=\n##\s*\[?v?\d|\Z)'
+    m = re.search(pattern, text)
+    if m and m.group(1).strip():
+        sys.stdout.write(m.group(1).strip())
+        sys.exit(0)
+except Exception:
+    pass
+sys.exit(1)
+" "$target_ver" 2>/dev/null || true)
+
+    if [ -n "$py_notes" ]; then
+      echo "$py_notes"
+      return 0
+    fi
+  fi
+
+  # 4. Fallback: Extract from CHANGELOG.md using perl
+  if [ -f "CHANGELOG.md" ] && command -v perl >/dev/null 2>&1; then
+    local perl_notes
+    perl_notes=$(perl -0777 -ne "if (/##\s*\[?v?${target_ver}\]?[^\n]*\n(.*?)(?=\n##\s*\[?v?\d|\Z)/s) { my \$c = \$1; \$c =~ s/^\s+|\s+$//g; print \$c; }" CHANGELOG.md 2>/dev/null || true)
+    if [ -n "$perl_notes" ]; then
+      echo "$perl_notes"
+      return 0
+    fi
+  fi
+
+  # 5. Fallback: Extract git commit messages since previous tag
+  local prev_tag
+  prev_tag=$(git describe --tags --abbrev=0 "${target_tag}^" 2>/dev/null || git describe --tags --abbrev=0 2>/dev/null || echo "")
+  if [ -n "$prev_tag" ] && [ "$prev_tag" != "$target_tag" ]; then
+    local git_commits
+    git_commits=$(git log "${prev_tag}..HEAD" --pretty=format:"- %s" 2>/dev/null | grep -v "^- Release v" || true)
+    if [ -n "$git_commits" ]; then
+      echo "$git_commits"
+      return 0
+    fi
+  fi
+
+  # 6. Ultimate fallback
+  echo "Release ${target_tag}"
+}
+
+RELEASE_NOTES=$(extract_release_notes "$TAG")
+export RELEASE_NOTES
+export TAG
+export VERSION
 
 echo ""
 echo "========================================"
 echo "  Publishing guivid-compare ${TAG}"
 echo "========================================"
+echo ""
+echo "Release Description:"
+echo "----------------------------------------"
+echo "${RELEASE_NOTES}"
+echo "----------------------------------------"
 echo ""
 
 if [ "$DRY_RUN" = true ]; then
@@ -38,21 +180,7 @@ if [ "$DRY_RUN" = true ]; then
   echo ""
 fi
 
-# 1. Extract release notes from CHANGELOG.md if available
-RELEASE_NOTES="Release ${TAG}"
-if [ -f "CHANGELOG.md" ]; then
-  EXTRACTED_NOTES=$(awk -v tag="\\[${TAG}\\]" '
-    $0 ~ "## " tag { found=1; next }
-    found && /^## / { found=0 }
-    found { print }
-  ' CHANGELOG.md | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-
-  if [ -n "$EXTRACTED_NOTES" ]; then
-    RELEASE_NOTES="$EXTRACTED_NOTES"
-  fi
-fi
-
-# 2. Ensure dist/guivid-compare and zip assets exist
+# 1. Ensure dist/guivid-compare and zip assets exist
 echo "[1/4] Ensuring build & packaged zip assets exist..."
 mkdir -p dist
 
@@ -71,13 +199,13 @@ else
   echo "Packaged zip asset already exists: ${ZIP_FILE}"
 fi
 
-# 3. Commit pending changes and push source code to GitHub
+# 2. Commit pending changes and push source code to GitHub
 echo ""
 echo "[2/4] Committing changes and pushing source code to GitHub..."
 if [ -n "$(git status --porcelain)" ]; then
   echo "Staging and committing working changes..."
   git add -A
-  git commit -m "Release ${TAG}"
+  git commit -m "Release ${TAG}" -m "${RELEASE_NOTES}"
 else
   echo "Working directory clean, no new commit needed."
 fi
@@ -89,14 +217,14 @@ else
   git push origin main
 fi
 
-# 4. Create and push Git tag
+# 3. Create and push Git tag with annotated description
 echo ""
-echo "[3/4] Creating Git tag ${TAG} and pushing to GitHub..."
+echo "[3/4] Creating Git tag ${TAG} with change description and pushing to GitHub..."
 if git rev-parse "${TAG}" >/dev/null 2>&1; then
-  echo "Tag ${TAG} already exists locally. Updating tag..."
-  git tag -fa "${TAG}" -m "Release ${TAG}"
+  echo "Tag ${TAG} already exists locally. Updating tag annotation..."
+  git tag -fa "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
 else
-  git tag -a "${TAG}" -m "Release ${TAG}"
+  git tag -a "${TAG}" -m "Release ${TAG}" -m "${RELEASE_NOTES}"
 fi
 
 if [ "$DRY_RUN" = true ]; then
@@ -108,12 +236,22 @@ fi
 
 echo "Source code & tag ${TAG} successfully published to GitHub!"
 
-# 5. Create GitHub Release & Upload Asset
+# 4. Create GitHub Release & Upload Asset
 echo ""
 echo "[4/4] Creating GitHub Release & uploading asset (${ZIP_FILE})..."
 
+# Create a temporary notes file for clean CLI / API handling
+TMP_NOTES_FILE=$(mktemp /tmp/release-notes-XXXXXX.md 2>/dev/null || mktemp 2>/dev/null || echo "/tmp/guivid-notes-${TAG}.md")
+printf "%s\n" "${RELEASE_NOTES}" > "${TMP_NOTES_FILE}"
+cleanup() {
+  rm -f "${TMP_NOTES_FILE}"
+}
+trap cleanup EXIT
+
 if [ "$DRY_RUN" = true ]; then
   echo "[DRY-RUN] Would create GitHub Release for ${TAG} and upload asset: ${ZIP_FILE}"
+  echo "[DRY-RUN] Release notes that would be set:"
+  cat "${TMP_NOTES_FILE}"
   echo ""
   echo "========================================"
   echo "  [DRY RUN] Complete!"
@@ -123,17 +261,17 @@ fi
 
 # Check if GitHub CLI (gh) is available
 if command -v gh >/dev/null 2>&1; then
-  echo "Using GitHub CLI (gh) to create release and upload assets..."
+  echo "Using GitHub CLI (gh) to create/update release and upload assets..."
   if gh release view "${TAG}" >/dev/null 2>&1; then
     echo "Release ${TAG} exists on GitHub. Updating release notes & assets..."
-    gh release edit "${TAG}" --title "${TAG}" --notes "${RELEASE_NOTES}" || true
+    gh release edit "${TAG}" --title "${TAG}" --notes-file "${TMP_NOTES_FILE}" || true
     gh release upload "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --clobber
   else
     echo "Creating new release ${TAG} on GitHub..."
-    gh release create "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --title "${TAG}" --notes "${RELEASE_NOTES}"
+    gh release create "${TAG}" "${ZIP_FILE}" "${ZIP_ALT}" --title "${TAG}" --notes-file "${TMP_NOTES_FILE}"
   fi
   echo ""
-  echo "SUCCESS: Release ${TAG} published to GitHub with asset!"
+  echo "SUCCESS: Release ${TAG} published to GitHub with assets!"
   echo "URL: https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${TAG}"
   exit 0
 fi
@@ -158,17 +296,20 @@ if [ -z "$TOKEN" ]; then
   exit 0
 fi
 
-echo "Creating GitHub Release for ${TAG}..."
-JSON_PAYLOAD=$(cat <<JSONEOF
-{
-  "tag_name": "${TAG}",
-  "name": "${TAG}",
-  "body": $(node -p "JSON.stringify(process.env.RELEASE_NOTES)" 2>/dev/null || echo "\"Release ${TAG}\""),
-  "draft": false,
-  "prerelease": false
+echo "Creating or updating GitHub Release for ${TAG}..."
+JSON_PAYLOAD=$(python3 -c '
+import json, os, sys
+tag = os.environ.get("TAG", "")
+notes = os.environ.get("RELEASE_NOTES", "")
+payload = {
+    "tag_name": tag,
+    "name": tag,
+    "body": notes,
+    "draft": False,
+    "prerelease": False
 }
-JSONEOF
-)
+print(json.dumps(payload))
+' 2>/dev/null || echo "{\"tag_name\":\"${TAG}\",\"name\":\"${TAG}\",\"draft\":false,\"prerelease\":false}")
 
 RELEASE_RESP=$(curl -s -X POST \
   -H "Authorization: Bearer ${TOKEN}" \
@@ -183,6 +324,16 @@ if [ -z "$RELEASE_ID" ]; then
   echo "Fetching existing release ID for tag ${TAG}..."
   EXISTING_RESP=$(curl -s -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github.v3+json" "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/${TAG}")
   RELEASE_ID=$(echo "${EXISTING_RESP}" | grep -o '"id": *[0-9]*' | head -1 | awk -F': ' '{print $2}')
+  
+  if [ -n "$RELEASE_ID" ]; then
+    echo "Updating existing release notes on release ID ${RELEASE_ID}..."
+    curl -s -X PATCH \
+      -H "Authorization: Bearer ${TOKEN}" \
+      -H "Accept: application/vnd.github.v3+json" \
+      -H "Content-Type: application/json" \
+      "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/${RELEASE_ID}" \
+      -d "${JSON_PAYLOAD}" >/dev/null || true
+  fi
 fi
 
 if [ -n "$RELEASE_ID" ]; then
