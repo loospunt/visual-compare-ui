@@ -29,6 +29,9 @@ const details2 = document.getElementById('file-details-2');
 const name1 = document.getElementById('file-name-1');
 const name2 = document.getElementById('file-name-2');
 
+const size1 = document.getElementById('file-size-1');
+const size2 = document.getElementById('file-size-2');
+
 const path1 = document.getElementById('file-path-1');
 const path2 = document.getElementById('file-path-2');
 
@@ -473,9 +476,38 @@ function formatDuration(seconds, fpsStr) {
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}:${ff.toString().padStart(2, '0')}`;
 }
 
+function formatDurationSummary(seconds) {
+  if (!seconds || isNaN(seconds) || seconds <= 0) return '';
+  const totalSeconds = Math.round(seconds);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+
+  if (h > 0) {
+    const mStr = m > 0 ? (m < 10 ? `0${m}m` : `${m}m`) : (s > 0 ? '00m' : '');
+    const sStr = s > 0 ? (s < 10 ? `0${s}s` : `${s}s`) : '';
+    return `${h}h${mStr}${sStr}`;
+  }
+  if (m > 0) {
+    const sStr = s > 0 ? (s < 10 ? `0${s}s` : `${s}s`) : '';
+    return `${m}m${sStr}`;
+  }
+  return `${s}s`;
+}
+
 function formatSize(bytes) {
   if (!bytes || isNaN(bytes)) return '0 MB';
   return `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
+}
+
+function formatBitrateSummary(bps) {
+  if (!bps || isNaN(bps) || bps <= 0) return '';
+  if (bps >= 1000000) {
+    const mbps = bps / 1000000;
+    return `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mbps)} Mbps`;
+  }
+  const kbps = Math.round(bps / 1000);
+  return `${new Intl.NumberFormat('en-US').format(kbps)} kbps`;
 }
 
 function formatNumber(num) {
@@ -484,17 +516,48 @@ function formatNumber(num) {
 
 function parseMetadata(metadata, isDeep = false) {
   if (!metadata || !metadata.media || !metadata.media.track) {
-    return { video: 'No data', audio: 'No data', extra: 'None', fileSize: '0 MB', sumText: '', deepScanNeeded: false };
+    return {
+      video: 'No data',
+      audio: 'No data',
+      extra: 'None',
+      fileSize: '0 MB',
+      fileSizeText: '0 MB',
+      durationStr: '',
+      sumText: '',
+      deepScanNeeded: false,
+      width: 0,
+      height: 0
+    };
   }
   
   const tracks = metadata.media.track;
   const general = tracks.find(t => t['@type'] === 'General') || {};
-  const totalDuration = parseFloat(general.Duration || 0);
+  let totalDuration = parseFloat(general.Duration || 0);
   const totalFileSize = parseInt(general.FileSize || 0);
+  let overallBitRate = parseInt(general.OverallBitRate || general.BitRate || 0, 10);
   
   const videoTracks = tracks.filter(t => t['@type'] === 'Video');
   const audioTracks = tracks.filter(t => t['@type'] === 'Audio');
   const subTracks = tracks.filter(t => t['@type'] === 'Text');
+
+  if (!totalDuration || totalDuration === 0) {
+    const vTrack = videoTracks.find(t => t.Duration);
+    if (vTrack) {
+      totalDuration = parseFloat(vTrack.Duration || 0);
+    } else {
+      const aTrack = audioTracks.find(t => t.Duration);
+      if (aTrack) totalDuration = parseFloat(aTrack.Duration || 0);
+    }
+  }
+
+  if (!overallBitRate && totalFileSize > 0 && totalDuration > 0) {
+    overallBitRate = Math.round((totalFileSize * 8) / totalDuration);
+  }
+
+  const durationStr = formatDurationSummary(totalDuration);
+  const baseSize = formatSize(totalFileSize);
+  const bitrateStr = formatBitrateSummary(overallBitRate);
+  const fileSizeText = bitrateStr ? `${baseSize} (${bitrateStr})` : baseSize;
   
   let videoText = 'None';
   let calculatedSum = 0;
@@ -646,7 +709,9 @@ function parseMetadata(metadata, isDeep = false) {
     video: videoText,
     audio: audioText,
     extra: extraText,
-    fileSize: formatSize(totalFileSize),
+    fileSize: baseSize,
+    fileSizeText: fileSizeText,
+    durationStr: durationStr,
     sumText: sumText,
     deepScanNeeded: deepScanNeeded,
     width: videoWidth,
@@ -654,7 +719,7 @@ function parseMetadata(metadata, isDeep = false) {
   };
 }
 
-async function loadMetadata(file, metaVideo, metaAudio, metaExtra, fileSizeElement, metaSum) {
+async function loadMetadata(file, metaVideo, metaAudio, metaExtra, fileSizeElement, metaSum, nameElement) {
   metaVideo.textContent = 'Loading...';
   metaAudio.textContent = 'Loading...';
   metaExtra.textContent = 'Loading...';
@@ -666,11 +731,18 @@ async function loadMetadata(file, metaVideo, metaAudio, metaExtra, fileSizeEleme
   const info = parseMetadata(metadata, false);
   file.width = info.width || 0;
   file.height = info.height || 0;
+  file.durationStr = info.durationStr || '';
+  file.fileSizeText = info.fileSizeText || info.fileSize;
 
   metaVideo.innerHTML = info.video;
   metaAudio.innerHTML = info.audio;
   metaExtra.innerHTML = info.extra;
-  fileSizeElement.textContent = info.fileSize;
+  fileSizeElement.textContent = file.fileSizeText;
+  fileSizeElement.title = file.fileSizeText;
+  if (nameElement) {
+    nameElement.textContent = file.durationStr ? `${file.name} (${file.durationStr})` : file.name;
+    nameElement.title = nameElement.textContent;
+  }
   metaSum.innerHTML = info.sumText;
   
   updateCmdPreview();
@@ -681,6 +753,18 @@ async function loadMetadata(file, metaVideo, metaAudio, metaExtra, fileSizeEleme
       if (deepInfo.width && deepInfo.height) {
         file.width = deepInfo.width;
         file.height = deepInfo.height;
+      }
+      if (deepInfo.durationStr) {
+        file.durationStr = deepInfo.durationStr;
+        if (nameElement) {
+          nameElement.textContent = `${file.name} (${file.durationStr})`;
+          nameElement.title = nameElement.textContent;
+        }
+      }
+      if (deepInfo.fileSizeText) {
+        file.fileSizeText = deepInfo.fileSizeText;
+        fileSizeElement.textContent = file.fileSizeText;
+        fileSizeElement.title = file.fileSizeText;
       }
       metaVideo.innerHTML = deepInfo.video;
       metaAudio.innerHTML = deepInfo.audio;
@@ -736,11 +820,11 @@ document.addEventListener('drop', async (e) => {
   if (validFiles.length === 2) {
     const p1 = window.api.getPathForFile(validFiles[0]) || validFiles[0].path;
     file1 = { path: p1, name: p1 ? p1.split(/[/\\]/).pop() : validFiles[0].name };
-    loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, document.getElementById('file-size-1'), metaSum1);
+    loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, size1, metaSum1, name1);
     
     const p2 = window.api.getPathForFile(validFiles[1]) || validFiles[1].path;
     file2 = { path: p2, name: p2 ? p2.split(/[/\\]/).pop() : validFiles[1].name };
-    loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, document.getElementById('file-size-2'), metaSum2);
+    loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, size2, metaSum2, name2);
     
     updateUI();
   } else if (validFiles.length === 1) {
@@ -750,10 +834,10 @@ document.addEventListener('drop', async (e) => {
     const overDropzone2 = e.target.closest('#dropzone-2');
     if (overDropzone2) {
       file2 = fileObj;
-      loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, document.getElementById('file-size-2'), metaSum2);
+      loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, size2, metaSum2, name2);
     } else {
       file1 = fileObj;
-      loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, document.getElementById('file-size-1'), metaSum1);
+      loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, size1, metaSum1, name1);
     }
     updateUI();
   }
@@ -775,21 +859,31 @@ function updateUI() {
   if (file1) {
     content1.style.display = 'none';
     details1.classList.add('active');
-    name1.textContent = file1.name;
+    name1.textContent = file1.durationStr ? `${file1.name} (${file1.durationStr})` : file1.name;
+    name1.title = name1.textContent;
+    size1.textContent = file1.fileSizeText || '';
+    size1.title = size1.textContent;
     path1.textContent = file1.path;
+    path1.title = file1.path;
   } else {
     content1.style.display = 'flex';
     details1.classList.remove('active');
+    size1.textContent = '';
   }
 
   if (file2) {
     content2.style.display = 'none';
     details2.classList.add('active');
-    name2.textContent = file2.name;
+    name2.textContent = file2.durationStr ? `${file2.name} (${file2.durationStr})` : file2.name;
+    name2.title = name2.textContent;
+    size2.textContent = file2.fileSizeText || '';
+    size2.title = size2.textContent;
     path2.textContent = file2.path;
+    path2.title = file2.path;
   } else {
     content2.style.display = 'flex';
     details2.classList.remove('active');
+    size2.textContent = '';
   }
 
   if (file1 && file2) {
@@ -805,13 +899,13 @@ function updateUI() {
 setupDropzone(dropzone1, 1, (file) => {
   file1 = file;
   updateUI();
-  loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, document.getElementById('file-size-1'), metaSum1);
+  loadMetadata(file1, metaVideo1, metaAudio1, metaExtra1, size1, metaSum1, name1);
 });
 
 setupDropzone(dropzone2, 2, (file) => {
   file2 = file;
   updateUI();
-  loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, document.getElementById('file-size-2'), metaSum2);
+  loadMetadata(file2, metaVideo2, metaAudio2, metaExtra2, size2, metaSum2, name2);
 });
 
 btnCompare.addEventListener('click', () => {

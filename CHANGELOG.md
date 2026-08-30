@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.2.0] - 2026-08-30
+
+- Added video duration and overall bitrate (Mbps / kbps) display to the dropzone tile header (e.g. `filename.mkv (1h30m)` and `3,900.5 MB (5.8 Mbps)`).
+- Improved tile filename, size, and metadata responsiveness and overflow handling.
+
 ## [v1.1.0] - 2026-08-28
 
 - Updated default command line arguments to `-W -F`.

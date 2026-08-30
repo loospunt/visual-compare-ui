@@ -288,28 +288,32 @@ header h1 {
 }
 
 .file-name {
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   font-weight: 600;
-  max-width: 240px;
+  max-width: 90%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-color);
-  margin-bottom: 0.15rem;
+  margin-bottom: 0.2rem;
 }
 
 .file-size {
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--accent-1);
   margin-bottom: 0.3rem;
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-path {
   font-size: 0.75rem;
   color: var(--text-muted);
   font-weight: 300;
-  max-width: 240px;
+  max-width: 90%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
